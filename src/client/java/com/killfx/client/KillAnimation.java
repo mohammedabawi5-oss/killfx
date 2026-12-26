@@ -1,5 +1,6 @@
 package com.killfx.client;
 
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -11,9 +12,9 @@ import net.minecraft.util.Util;
 import java.util.Random;
 
 public final class KillAnimation {
-    private static final long LENGTH = 2600;
+    private static final long LENGTH = 3000;
     private static final int STYLES = 8;
-    private static final String[] WORDS = {"KILL!", "BOOM!", "DESTROYED!", "GG!", "EZ!", "WASTED!"};
+    private static final String[] WORDS = {"ELIMINATED", "OBLITERATED", "DESTROYED", "ANNIHILATED", "WASTED", "GG EZ"};
     private static final int[] RAINBOW = {0xFF3B6B, 0xFFD23F, 0x3BE8B0, 0x3BA7E8, 0xC66BFF};
     private static final int[] FIRE = {0xFFF27A, 0xFFA500, 0xFF5A00, 0xE83B3B};
     private static final String[] SKULL = {
@@ -24,10 +25,15 @@ public final class KillAnimation {
     private static int style = -1;
     private static String word = "";
     private static boolean boomed;
+    private static long lastKill;
+    private static int streak;
 
     static void start() {
         Random r = new Random();
         start = Util.getMillis();
+        // kills less than 15 seconds apart build a streak
+        streak = start - lastKill < 15000 ? streak + 1 : 1;
+        lastKill = start;
         // never the same animation twice in a row
         style = style < 0 ? r.nextInt(STYLES) : (style + 1 + r.nextInt(STYLES - 1)) % STYLES;
         word = WORDS[r.nextInt(WORDS.length)];
@@ -60,6 +66,15 @@ public final class KillAnimation {
                     : style == 4 || style == 7 ? SoundEvents.FIREWORK_ROCKET_LARGE_BLAST
                     : style == 6 ? SoundEvents.ENDER_DRAGON_GROWL
                     : SoundEvents.GENERIC_EXPLODE.value());
+        }
+
+        screenFx(g, w, h, t, q, p >= hit);
+
+        // screen-shake for the animation after impact
+        if (p >= hit && q < 0.3f) {
+            float power = 9 * (1 - q / 0.3f);
+            cx += (float) Math.sin(t / 17.0) * power;
+            cy += (float) Math.cos(t / 23.0) * power;
         }
 
         var pose = g.pose();
@@ -171,15 +186,98 @@ public final class KillAnimation {
             }
         }
 
-        // random word
         if (p >= hit) {
-            float scale = q < 0.1f ? 5 - 20 * q : 3;
-            pose.translate(0, 52);
-            pose.scale(scale, scale);
-            g.drawCenteredString(Minecraft.getInstance().font, Component.literal(word), 0, -4,
-                    color(Math.max(0.05f, Math.min(1, (1 - q) * 3)), RAINBOW[r.nextInt(5)]));
+            // second and third shockwaves
+            if (q < 0.6f) ring(g, 260 * q, 90, 0.45f, color(1 - q / 0.6f, 0x66E0FF));
+            if (q > 0.08f && q < 0.7f) ring(g, 200 * (q - 0.08f), 70, 0.45f, color(1 - q / 0.7f, 0xFF3B6B));
+            title(g, t, q);
         }
         pose.popMatrix();
+    }
+
+    /** Colored glowing edges and speed lines. */
+    private static void screenFx(GuiGraphics g, int w, int h, long t, float q, boolean impact) {
+        if (!impact) return;
+        float fade = Math.max(0, 1 - q * 1.4f);
+        int edge = RAINBOW[(int) (t / 150 % 5)];
+        for (int i = 0; i < 12; i++) {
+            int c = color(fade * (1 - i / 12f) * 0.5f, edge);
+            int d = i * 3;
+            g.fill(d, d, w - d, d + 3, c);
+            g.fill(d, h - d - 3, w - d, h - d, c);
+            g.fill(d, d + 3, d + 3, h - d - 3, c);
+            g.fill(w - d - 3, d + 3, w - d, h - d - 3, c);
+        }
+        if (q < 0.25f) {
+            var pose = g.pose();
+            Random r = new Random(t / 50);
+            for (int i = 0; i < 28; i++) {
+                pose.pushMatrix();
+                pose.translate(w / 2f, h / 2f);
+                pose.rotate(r.nextFloat() * 6.283f);
+                int from = Math.max(w, h) / 4 + r.nextInt(60);
+                g.fill(from, 0, w, 1 + r.nextInt(2), color((1 - q * 4) * 0.6f, 0xFFFFFF));
+                pose.popMatrix();
+            }
+        }
+    }
+
+    /** Bouncing, waving rainbow letters with an outline, plus the kill streak. */
+    private static void title(GuiGraphics g, long t, float q) {
+        var font = Minecraft.getInstance().font;
+        var pose = g.pose();
+        float fade = Math.max(0.05f, Math.min(1, (1 - q) * 3));
+
+        pose.pushMatrix();
+        pose.translate(0, 58);
+        pose.scale(3, 3);
+        int total = 0;
+        for (char ch : word.toCharArray()) total += font.width(bold(String.valueOf(ch))) + 1;
+
+        int x = -total / 2;
+        for (int i = 0; i < word.length(); i++) {
+            Component letter = bold(String.valueOf(word.charAt(i)));
+            int width = font.width(letter);
+            float in = Math.max(0, Math.min(1, (q - i * 0.012f) / 0.08f)); // one by one
+            if (in > 0) {
+                float pop = 1 + (1 - in) * 2;
+                float wave = (float) Math.sin(t / 90.0 + i * 0.7) * 2;
+                pose.pushMatrix();
+                pose.translate(x + width / 2f, wave);
+                pose.scale(pop, pop);
+                int lx = -width / 2;
+                for (int ox = -1; ox <= 1; ox++) {
+                    for (int oy = -1; oy <= 1; oy++) {
+                        if (ox != 0 || oy != 0) {
+                            g.drawString(font, letter, lx + ox, -4 + oy, color(fade, 0x12001F), false);
+                        }
+                    }
+                }
+                g.drawString(font, letter, lx, -4,
+                        color(fade, RAINBOW[(int) ((t / 100 + i) % 5)]), false);
+                pose.popMatrix();
+            }
+            x += width + 1;
+        }
+        pose.popMatrix();
+
+        String sub = switch (streak) {
+            case 1 -> "+1 KILL";
+            case 2 -> "DOUBLE KILL";
+            case 3 -> "TRIPLE KILL";
+            case 4 -> "QUADRA KILL";
+            default -> "UNSTOPPABLE x" + streak;
+        };
+        pose.pushMatrix();
+        pose.translate(0, 82);
+        float beat = 1.6f + 0.15f * (float) Math.sin(t / 70.0);
+        pose.scale(beat, beat);
+        g.drawCenteredString(font, bold(sub), 0, -4, color(fade, 0xFFD23F));
+        pose.popMatrix();
+    }
+
+    private static Component bold(String text) {
+        return Component.literal(text).withStyle(ChatFormatting.BOLD);
     }
 
     private static void boom(GuiGraphics g, Random r, float q, int[] colors) {
