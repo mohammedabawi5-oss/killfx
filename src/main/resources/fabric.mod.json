@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "killfx",
+  "version": "${version}",
+  "name": "Kill FX",
+  "description": "A rocket and bomb animation when you get a kill.",
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["com.killfx.KillFx"],
+    "client": ["com.killfx.client.KillFxClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.18.1",
+    "minecraft": "~1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
